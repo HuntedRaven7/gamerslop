@@ -1,0 +1,67 @@
+---
+name: "pacman-cache"
+description: "Restore or save the pacman package cache used by image builds"
+author: "gamerslop"
+
+inputs:
+  action:
+    description: "Operation: 'restore' or 'save'"
+    required: true
+  cache-name:
+    description: "Unique cache identifier (e.g. 'gamerslop-base')"
+    required: true
+  image-flavor:
+    description: "Image flavor to scope the cache key (e.g. 'base', 'nvidia')"
+    default: ""
+  cache-path:
+    description: "Host directory bind-mounted into the build as /var/cache/pacman/pkg"
+    default: "/var/tmp/gamerslop-pacman-cache"
+  allow-write:
+    description: "Whether saving the cache is permitted"
+    default: "true"
+  cache-bust:
+    description: "Optional string appended to the key to invalidate on content change"
+    default: ""
+
+outputs:
+  cache-hit:
+    description: "Whether the cache was restored (true/false)"
+    value: ${{ steps.restore.outputs.cache-hit }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Prepare cache directory
+      if: inputs.action == 'restore'
+      shell: bash
+      run: |
+        sudo mkdir -p "${{ inputs.cache-path }}"
+        sudo chmod 777 "${{ inputs.cache-path }}"
+
+    - name: Restore pacman cache
+      id: restore
+      if: inputs.action == 'restore'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.cache-path }}
+        key: ${{ runner.os }}-${{ runner.arch }}-pacman-${{ inputs.image-flavor != '' && format('{0}-', inputs.image-flavor) || '' }}${{ inputs.cache-name }}${{ inputs.cache-bust != '' && format('-{0}', inputs.cache-bust) || '' }}
+        restore-keys: |
+          ${{ runner.os }}-${{ runner.arch }}-pacman-${{ inputs.image-flavor != '' && format('{0}-', inputs.image-flavor) || format('{0}-', inputs.cache-name) }}
+          ${{ runner.os }}-${{ runner.arch }}-pacman-
+
+    # Root-owned files written by pacman break actions/cache upload (actions/cache#1533).
+    - name: Fix cache permissions before save
+      if: inputs.action == 'save'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [[ -d "${{ inputs.cache-path }}" ]]; then
+          sudo chmod 777 --recursive "${{ inputs.cache-path }}"
+        fi
+
+    - name: Save pacman cache
+      if: always() && !cancelled() && inputs.action == 'save' && inputs.allow-write == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.cache-path }}
+        key: ${{ runner.os }}-${{ runner.arch }}-pacman-${{ inputs.image-flavor != '' && format('{0}-', inputs.image-flavor) || '' }}${{ inputs.cache-name }}${{ inputs.cache-bust != '' && format('-{0}', inputs.cache-bust) || '' }}

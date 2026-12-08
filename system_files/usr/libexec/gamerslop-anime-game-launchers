@@ -1,0 +1,81 @@
+#!/usr/bin/bash
+# Install pinned, checksum-verified launchers and DW Proton into the user's home.
+set -euo pipefail
+
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null || die "$1 is missing"; }
+
+for tool in curl sha256sum tar find ln; do
+    need "$tool"
+done
+
+data_dir="$HOME/.local/share"
+bin_dir="$HOME/.local/bin"
+desktop_dir="$data_dir/applications"
+tools_dir="$HOME/.steam/root/compatibilitytools.d"
+mkdir -p "$bin_dir" "$desktop_dir" "$tools_dir"
+
+install_launcher() {
+    local id=$1 title=$2 version=$3 sha=$4 url=$5
+    local dest="$data_dir/$id/$version" marker="$dest/.version"
+    local tmp
+
+    if [[ -x "$dest/$id" ]] && [[ "$(cat "$marker" 2>/dev/null || true)" == "$version $sha" ]]; then
+        printf '%s %s already installed\n' "$title" "$version"
+    else
+        tmp=$(mktemp -d)
+        curl -fL --retry 3 -o "$tmp/$id" "$url"
+        printf '%s  %s\n' "$sha" "$tmp/$id" | sha256sum -c - || die "checksum failed for $title"
+        chmod +x "$tmp/$id"
+        mkdir -p "$dest"
+        mv "$tmp/$id" "$dest/$id"
+        printf '%s %s\n' "$version" "$sha" > "$marker"
+        rm -rf "$tmp"
+    fi
+
+    ln -sfn "$dest/$id" "$bin_dir/$id"
+    cat > "$desktop_dir/moe.launcher.$id.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$title
+Exec=$bin_dir/$id
+Icon=applications-games
+Categories=Game;
+EOF
+}
+
+install_launcher anime-game-launcher "An Anime Game Launcher" 3.19.8 \
+    d4b03261d26230edf6c6f48383363df582d9342ffb640958a371dfcf6d0d0d39 \
+    https://github.com/an-anime-team/an-anime-game-launcher/releases/download/3.19.8/anime-game-launcher
+install_launcher honkers-railway-launcher "The Honkers Railway Launcher" 1.15.3 \
+    cc1f5f6b5be15c9d25fe3399cd4ccf4b713affca9abc64b4e84cd5d9869933e3 \
+    https://github.com/an-anime-team/the-honkers-railway-launcher/releases/download/1.15.3/honkers-railway-launcher
+install_launcher sleepy-launcher "Sleepy Launcher" 1.9.4 \
+    3401972a1aea93bf30855f10dae719649370cc1c54c1828ab55678d270f5833a \
+    https://github.com/an-anime-team/sleepy-launcher/releases/download/1.9.4/sleepy-launcher
+
+dw_version=11.0-18
+dw_sha=bfa4a6342238d0b88ab9588da3fd51ec69637008dfd82c2e2775a438e19e5290
+dw_url=https://github.com/dawn-winery/dwproton-mirror/releases/download/dwproton-11.0-18/dwproton-11.0-18-x86_64.tar.xz
+dw_dest="$tools_dir/dwproton-$dw_version-x86_64"
+
+if [[ -f "$dw_dest/compatibilitytool.vdf" ]] && [[ "$(cat "$dw_dest/.version" 2>/dev/null || true)" == "$dw_version" ]]; then
+    printf 'DW Proton %s already installed\n' "$dw_version"
+else
+    tmp=$(mktemp -d)
+    curl -fL --retry 3 -o "$tmp/tool.tar.xz" "$dw_url"
+    printf '%s  %s\n' "$dw_sha" "$tmp/tool.tar.xz" | sha256sum -c - || die "checksum failed for DW Proton"
+    tar -xf "$tmp/tool.tar.xz" -C "$tmp"
+    tool=$(find "$tmp" -type f -name compatibilitytool.vdf -printf '%h\n' -quit)
+    [[ -n "$tool" && -x "$tool/proton" ]] || die "DW Proton tarball has no usable tool directory"
+    rm -rf "$dw_dest"
+    mv "$tool" "$dw_dest"
+    printf '%s\n' "$dw_version" > "$dw_dest/.version"
+    rm -rf "$tmp"
+fi
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$desktop_dir" >/dev/null 2>&1 || true
+fi
+
+printf 'Done. Restart Steam to see DW Proton.\n'

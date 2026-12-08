@@ -1,0 +1,6 @@
+import "just/10-anime.just"
+import "just/20-gaming.just"
+import "just/30-system.just"
+
+_default:
+    @echo "Run ujust --list to see available recipes"

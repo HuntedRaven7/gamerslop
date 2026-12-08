@@ -1,0 +1,63 @@
+#!/usr/bin/bash
+# Minimal power-profiles-daemon CLI over tuned, for cachyos-settings' game-performance.
+set -euo pipefail
+
+tuned_for() {
+    case $1 in
+        performance) printf '%s\n' throughput-performance-gamerslop ;;
+        balanced) printf '%s\n' balanced-gamerslop ;;
+        power-saver) printf '%s\n' powersave-gamerslop ;;
+        *) return 1 ;;
+    esac
+}
+
+ppd_for() {
+    case $1 in
+        throughput-performance-gamerslop) printf '%s\n' performance ;;
+        powersave-gamerslop) printf '%s\n' power-saver ;;
+        *) printf '%s\n' balanced ;;
+    esac
+}
+
+current_profile() {
+    local profile=
+    if [[ -r /etc/tuned/active_profile ]]; then
+        profile=$(tr -d '[:space:]' < /etc/tuned/active_profile)
+    fi
+    printf '%s\n' "${profile:-balanced-gamerslop}"
+}
+
+case ${1:-} in
+    list)
+        printf '  balanced:\n  performance:\n  power-saver:\n'
+        ;;
+    get)
+        ppd_for "$(current_profile)"
+        ;;
+    set)
+        [[ $# -ge 2 ]] || { echo 'usage: powerprofilesctl set PROFILE' >&2; exit 2; }
+        tuned-adm profile "$(tuned_for "$2")"
+        ;;
+    launch)
+        shift
+        profile=performance
+        while [[ $# -gt 0 ]]; do
+            case $1 in
+                -p|--profile) profile=$2; shift 2 ;;
+                -r|--reason) shift 2 ;;
+                --) shift; break ;;
+                *) break ;;
+            esac
+        done
+        [[ $# -gt 0 ]] || { echo 'usage: powerprofilesctl launch -- COMMAND' >&2; exit 2; }
+        previous=$(current_profile)
+        tuned-adm profile "$(tuned_for "$profile")"
+        cleanup() { tuned-adm profile "$previous" >/dev/null 2>&1 || true; }
+        trap cleanup EXIT
+        "$@"
+        ;;
+    *)
+        echo "powerprofilesctl: unsupported command: ${1:-}" >&2
+        exit 2
+        ;;
+esac

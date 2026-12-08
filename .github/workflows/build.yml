@@ -1,0 +1,55 @@
+---
+name: Build images
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["README.md"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [base, nvidia]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore pacman cache
+        uses: ./.github/actions/pacman-cache
+        with:
+          action: restore
+          cache-name: gamerslop-${{ matrix.flavor }}
+          image-flavor: ${{ matrix.flavor }}
+          cache-bust: ${{ hashFiles('Containerfile', 'build_files/**', 'pkgs/**') }}
+
+      - name: Build ${{ matrix.flavor }} image
+        run: |
+          podman build \
+            --volume /var/tmp/gamerslop-pacman-cache:/var/cache/pacman/pkg \
+            --build-arg FLAVOR=${{ matrix.flavor }} \
+            --tag ghcr.io/${{ github.repository }}:${{ matrix.flavor }} \
+            .
+
+      - name: Save pacman cache
+        uses: ./.github/actions/pacman-cache
+        with:
+          action: save
+          cache-name: gamerslop-${{ matrix.flavor }}
+          image-flavor: ${{ matrix.flavor }}
+          cache-bust: ${{ hashFiles('Containerfile', 'build_files/**', 'pkgs/**') }}
+
+      - name: Push image
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io \
+            --username "${{ github.actor }}" --password-stdin
+          podman push ghcr.io/${{ github.repository }}:${{ matrix.flavor }}

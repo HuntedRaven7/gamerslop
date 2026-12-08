@@ -1,0 +1,16 @@
+[Unit]
+Description=Install Amethyst Mod Manager from its Flatpak remote
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=!/var/lib/gamerslop/amethyst.done
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/bin/flatpak remote-add --if-not-exists --system modmanager-origin /usr/share/flatpak/remotes.d/modmanager-origin.flatpakrepo
+ExecStart=/usr/bin/flatpak install --system --noninteractive modmanager-origin io.github.Amethyst.ModManager//stable
+ExecStart=/usr/bin/flatpak install --system --noninteractive flathub org.freedesktop.Platform.Compat.i386//24.08 org.freedesktop.Platform.GL32.default//24.08
+ExecStart=/usr/bin/install -Dm644 /dev/null /var/lib/gamerslop/amethyst.done
+
+[Install]
+WantedBy=multi-user.target

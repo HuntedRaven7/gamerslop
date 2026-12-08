@@ -1,0 +1,15 @@
+[Unit]
+Description=Set up the Easy Anti-Cheat Linux v2 boot entry
+Documentation=https://wiki.cachyos.org/configuration/easy_anti_cheat/
+ConditionPathExists=/sys/firmware/efi
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=EAC_BOOT_MANAGER=systemd-boot
+ExecStart=/usr/bin/eac-setup -y
+
+[Install]
+WantedBy=multi-user.target
